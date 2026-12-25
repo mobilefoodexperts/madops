@@ -1,0 +1,56 @@
+# Builds the self-host images away from the server, boots the full stack once, records its memory,
+# and keeps the two images as one compressed artifact.
+name: selfhost-images
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      COMPOSE: docker compose -f selfhost/compose.yaml --env-file selfhost/.env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Throwaway settings for this check only
+        run: |
+          sh selfhost/init-env.sh
+          sed -i -e 's/^MADOS_NEUTRAL_DOMAIN=$/MADOS_NEUTRAL_DOMAIN=agencies.invalid/' \
+            -e 's/^MADOS_FIRST_RUN_AGENCY=$/MADOS_FIRST_RUN_AGENCY=Release Check/' \
+            -e 's/^MADOS_FIRST_RUN_OWNER_EMAIL=$/MADOS_FIRST_RUN_OWNER_EMAIL=owner@release.example/' selfhost/.env
+
+      - name: Build
+        run: $COMPOSE build
+
+      - name: Start and wait until healthy
+        run: |
+          $COMPOSE up -d --wait --wait-timeout 900 app caddy verifier
+          curl -ksS --max-time 10 https://localhost/health
+
+      - name: Memory and image sizes
+        run: |
+          sleep 60
+          docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}'
+          docker images
+
+      - name: Logs
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 200
+
+      - name: Save the images
+        run: docker save madops-app:selfhost madops-verifier:selfhost | zstd -T0 -10 -o madops-images.tar.zst
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: madops-images
+          path: madops-images.tar.zst
+          compression-level: 0
+          retention-days: 14
