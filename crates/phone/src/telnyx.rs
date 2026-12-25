@@ -90,8 +90,16 @@ pub fn telnyx_signed(raw: &[u8], request: &Incoming, public_key: &str, now: i64)
     ed25519_verify(&key, &message, &bytes)
 }
 
+/// A practice install sets MADOS_PRACTICE_CARRIER_CA to its own certificate file. The carrier client then trusts only
+/// that certificate, so it can reach a stand-in for the carrier and never the real one. A file that is set but
+/// cannot be read leaves nothing trusted, so every send fails instead of going out.
+fn practice_ca() -> Option<Vec<u8>> {
+    let path = std::env::var("MADOS_PRACTICE_CARRIER_CA").ok().filter(|p| !p.is_empty())?;
+    Some(std::fs::read(path).unwrap_or_default())
+}
+
 pub fn transport(platform: &Platform) -> Arc<dyn AwsTransport> {
-    platform.seams.find::<dyn AwsTransport>().unwrap_or_else(|| madops_base::aws::https_transport(None))
+    platform.seams.find::<dyn AwsTransport>().unwrap_or_else(|| madops_base::aws::https_transport(practice_ca()))
 }
 
 pub enum Answered {
