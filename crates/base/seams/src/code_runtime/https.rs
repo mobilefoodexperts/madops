@@ -14,7 +14,7 @@ use hyper::client::conn::http1;
 use hyper::ext::ReasonPhrase;
 use hyper_util::rt::TokioIo;
 use madops_base_core::error::Error;
-use rustls::pki_types::ServerName;
+use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use url::Url;
@@ -36,7 +36,30 @@ fn connector(roots: rustls::RootCertStore) -> TlsConnector {
     TlsConnector::from(Arc::new(config))
 }
 
+/// Hosts a practice install replaces with a stand-in on its own private network: MADOS_PRACTICE_HOSTS, by commas.
+/// They trust only the certificate in MADOS_PRACTICE_CARRIER_CA, so the real host behind the name is never reached;
+/// a certificate that is missing or cannot be read trusts nothing. Empty on every other install.
+pub(super) fn practice_host(host: &str) -> bool {
+    static HOSTS: LazyLock<Vec<String>> = LazyLock::new(|| {
+        std::env::var("MADOS_PRACTICE_HOSTS").unwrap_or_default().split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()
+    });
+    HOSTS.iter().any(|h| h == host)
+}
+
+fn practice_roots() -> rustls::RootCertStore {
+    let mut roots = rustls::RootCertStore::empty();
+    let pem = std::env::var("MADOS_PRACTICE_CARRIER_CA").ok().and_then(|path| std::fs::read(path).ok()).unwrap_or_default();
+    for certificate in CertificateDer::pem_slice_iter(&pem).flatten() {
+        let _ = roots.add(certificate);
+    }
+    roots
+}
+
 pub async fn send_pinned_https(address: &str, request: NetworkRequest) -> Result<NetworkResponse, ReachFailure> {
+    static PRACTICE: LazyLock<TlsConnector> = LazyLock::new(|| connector(practice_roots()));
+    if Url::parse(&request.url).ok().and_then(|url| url.host_str().map(practice_host)).unwrap_or(false) {
+        return send(&PRACTICE, address, request).await;
+    }
     static TLS: LazyLock<TlsConnector> = LazyLock::new(|| connector(webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect()));
     send(&TLS, address, request).await
 }

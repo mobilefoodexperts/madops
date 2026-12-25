@@ -542,7 +542,7 @@ pub async fn reach_out_detailed(reach: &Reach, request: FetchRequest) -> Result<
     }
     let name = bare(&host);
     let addresses = if is_ip_address(name) { vec![name.to_owned()] } else { reach.network.lookup_detailed(name).await? };
-    let blocked = addresses.iter().any(|a| !is_public_address(a, &reach.blocked));
+    let blocked = !https::practice_host(name) && addresses.iter().any(|a| !is_public_address(a, &reach.blocked));
     let Some(address) = addresses.first().cloned() else {
         return Err(ReachFailure::refused(format!("Refused {host}: the name does not resolve.")));
     };
