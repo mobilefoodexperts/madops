@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::businesses::Business;
 use crate::channels::{Reach, channel_of};
 use crate::contacts::{ContactInfo, Dest};
-use crate::ledger::{Asked, EntryRow, carrier_block, standing_withdrawal};
+use crate::ledger::{Asked, EntryRow, carrier_block, consent_covers, standing_withdrawal};
 
 pub struct Planned<'a> {
     pub channel: &'a str,
@@ -105,5 +105,24 @@ fn refusal_of(facts: &Facts<'_>, planned: &Planned<'_>) -> Option<Refused> {
             fix: Some("A User can turn Do Not Disturb off on that Contact; it never lifts an opt-out."),
         });
     }
+    // MADOS_TEXT_MARKETING_CONSENT=required: a marketing text goes only to a number whose holder's yes is on record.
+    // US and Canadian law ask for it. Replies, booking notices and other informational texts are not held to it.
+    if (planned.channel == "sms" || planned.channel == "mms")
+        && planned.purpose == "marketing"
+        && consent_required()
+        && !facts.entries.iter().any(|e| e.destination_hash == hash && consent_covers(e, planned.channel, planned.purpose))
+    {
+        return Some(Refused {
+            refusal: "withdrawn",
+            rule: "no-consent",
+            message: "This person has not agreed to marketing texts, so none is sent.".to_owned(),
+            fix: Some("They can agree with the consent box on a form. A reply you type yourself still goes."),
+        });
+    }
     None
+}
+
+fn consent_required() -> bool {
+    static REQUIRED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var("MADOS_TEXT_MARKETING_CONSENT").as_deref() == Ok("required"));
+    *REQUIRED
 }
