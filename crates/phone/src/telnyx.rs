@@ -99,7 +99,10 @@ fn practice_ca() -> Option<Vec<u8>> {
 }
 
 pub fn transport(platform: &Platform) -> Arc<dyn AwsTransport> {
-    platform.seams.find::<dyn AwsTransport>().unwrap_or_else(|| madops_base::aws::https_transport(practice_ca()))
+    if let Some(ca) = practice_ca() {
+        return madops_base::aws::https_transport(Some(ca));
+    }
+    platform.seams.find::<dyn AwsTransport>().unwrap_or_else(|| madops_base::aws::https_transport(None))
 }
 
 pub enum Answered {
