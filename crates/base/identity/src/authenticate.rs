@@ -792,7 +792,10 @@ impl Inner {
         if surface != "portal" {
             return refuse(RefusalReason::Host);
         }
-        if !issued_to(&claims, &client_id) {
+        // An access token names its client in client_id, not azp (RFC 9068). The signature, the host's own client and
+        // the audience are all checked here, so a token that names this client that way was issued to it.
+        let names_client = claims.get("azp").is_none_or(Value::is_null) && claims.get("client_id").and_then(Value::as_str) == Some(client_id.as_str()) && audience_includes(&claims, &client_id)?;
+        if !names_client && !issued_to(&claims, &client_id) {
             return refuse(RefusalReason::Client);
         }
         if !audience_includes(&claims, &audience)? {
