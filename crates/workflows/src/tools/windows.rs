@@ -121,6 +121,10 @@ async fn sent_today(ctx: &Ctx, contact_id: &str, purpose: &str, from: i64) -> Re
 }
 
 pub async fn window_wait(ctx: &Ctx, row: &EnrollmentRow, pinned: &Pinned, record: &Obj, step: &Value, extra: Done) -> Result<Option<Done>, Error> {
+    // MADOS_SEND_HOURS_EMAIL=off: send hours hold texts and calls, and an email goes at once at any hour.
+    if step.get("channel").and_then(Value::as_str) == Some("email") && std::env::var("MADOS_SEND_HOURS_EMAIL").as_deref() == Ok("off") {
+        return Ok(None);
+    }
     let empty = Obj::new();
     let contact = if row.record_kind.as_deref() == Some("contact") { record } else { &empty };
     let Some(shut) = window_shut(ctx, row, pinned, contact).await? else { return Ok(None) };
